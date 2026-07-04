@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>VR Tower RPG - Milestone 5 (Engine Core)</title>
+
+<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+
+<style>
+body { margin:0; overflow:hidden; font-family:Arial; }
+
+#ui {
+    position:fixed;
+    top:10px;
+    left:10px;
+    background:rgba(0,0,0,0.75);
+    color:white;
+    padding:10px;
+    width:300px;
+    z-index:999;
+}
+
+button { width:100%; margin:3px 0; }
+
+.slot {
+    width:28px;
+    height:28px;
+    display:inline-block;
+    margin:2px;
+    background:#222;
+    border:1px solid #555;
+}
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+    <h3>VR Tower Engine</h3>
+
+    <div>Floor: <span id="floor">1</span></div>
+    <div>Boss HP: <span id="boss">--</span></div>
+    <div>Player HP: <span id="player">150</span></div>
+    <div>Gold: <span id="gold">0</span></div>
+
+    <hr>
+
+    <button onclick="equip('sword')">Sword</button>
+    <button onclick="equip('bow')">Bow</button>
+    <button onclick="equip('magic')">Magic</button>
+
+    <hr>
+
+    <div><b>Inventory</b></div>
+    <div id="inv"></div>
+
+    <button onclick="saveGame()">Save</button>
+    <button onclick="loadGame()">Load</button>
+</div>
+
+<a-scene>
+
+<!-- Lighting -->
+<a-entity light="type:ambient; intensity:0.8"></a-entity>
+<a-entity light="type:directional; intensity:1.2" position="2 10 5"></a-entity>
+
+<a-sky color="#0f0f0f"></a-sky>
+
+<!-- Player -->
+<a-entity id="rig" position="0 1.6 5">
+    <a-camera></a-camera>
+
+    <a-entity id="leftHand" laser-controls="hand:left"></a-entity>
+    <a-entity id="rightHand" laser-controls="hand:right"></a-entity>
+</a-entity>
+
+<!-- Boss -->
+<a-box id="boss"
+    position="0 2 -6"
+    color="red"
+    depth="1" height="1" width="1">
+</a-box>
+
+<!-- World -->
+<a-entity id="world"></a-entity>
+
+</a-scene>
+
+<script>
+
+//////////////////////////////////////////////////////
+// GAME STATE
+//////////////////////////////////////////////////////
+
+let state = {
+    floor: 1,
+    bossHP: 80,
+    playerHP: 150,
+    gold: 0,
+    weapon: "sword",
+    inventory: []
+};
+
+//////////////////////////////////////////////////////
+// SAVE / LOAD
+//////////////////////////////////////////////////////
+
+function saveGame(){
+    localStorage.setItem("vrTowerSave", JSON.stringify(state));
+    alert("Game Saved");
+}
+
+function loadGame(){
+    let data = localStorage.getItem("vrTowerSave");
+    if(!data) return;
+
+    state = JSON.parse(data);
+    updateUI();
+}
+
+//////////////////////////////////////////////////////
+// INVENTORY + LOOT SYSTEM
+//////////////////////////////////////////////////////
+
+function addItem(item){
+    state.inventory.push(item);
+    renderInventory();
+}
+
+function lootDrop(){
+    let rarity = Math.random();
+
+    let item =
+        rarity > 0.9 ? "LEGENDARY Sword" :
+        rarity > 0.6 ? "Rare Potion" :
+        "Common Scrap";
+
+    addItem(item);
+}
+
+function renderInventory(){
+    let inv = document.getElementById("inv");
+    inv.innerHTML = "";
+
+    state.inventory.slice(0,9).forEach(i=>{
+        let d = document.createElement("div");
+        d.className = "slot";
+        d.title = i;
+        d.innerText = i[0] || "?";
+        inv.appendChild(d);
+    });
+}
+
+//////////////////////////////////////////////////////
+// EQUIPMENT
+//////////////////////////////////////////////////////
+
+function equip(w){
+    state.weapon = w;
+}
+
+//////////////////////////////////////////////////////
+// SWORD SWING DETECTION (SIMULATED VR VELOCITY)
+//////////////////////////////////////////////////////
+
+let lastSwing = Date.now();
+
+function swordSwing(){
+    let now = Date.now();
+
+    if(now - lastSwing < 400) return; // cooldown
+
+    lastSwing = now;
+
+    damageBoss(8);
+}
+
+//////////////////////////////////////////////////////
+// BOW DRAW (DISTANCE SIMULATION)
+//////////////////////////////////////////////////////
+
+function bowShot(){
+    damageBoss(6);
+}
+
+//////////////////////////////////////////////////////
+// MAGIC GESTURE (SIMPLIFIED PATTERN)
+//////////////////////////////////////////////////////
+
+function castMagic(){
+    let pattern = Math.random();
+
+    if(pattern > 0.5){
+        damageBoss(12);
+    } else {
+        damageBoss(4);
+    }
+}
+
+//////////////////////////////////////////////////////
+// DAMAGE SYSTEM
+//////////////////////////////////////////////////////
+
+function damageBoss(base){
+
+    state.bossHP -= base;
+
+    if(state.bossHP <= 0){
+        bossDefeated();
+    }
+
+    updateUI();
+}
+
+//////////////////////////////////////////////////////
+// BOSS AI STATES
+//////////////////////////////////////////////////////
+
+let bossState = "idle";
+
+function bossAI(){
+
+    setInterval(()=>{
+
+        let boss = document.getElementById("boss");
+
+        // movement
+        let x = (Math.random()-0.5)*3;
+        boss.setAttribute("position", `${x} 2 -6`);
+
+        // attack phase scaling
+        let dmg =
+            state.floor < 4 ? 6 :
+            state.floor < 7 ? 10 :
+            15;
+
+        state.playerHP -= dmg;
+
+        if(state.playerHP <= 0){
+            alert("You died in the tower");
+            state.playerHP = 150;
+        }
+
+        updateUI();
+
+    }, 1200);
+}
+
+//////////////////////////////////////////////////////
+// FLOOR SYSTEM
+//////////////////////////////////////////////////////
+
+function nextFloor(){
+    state.floor++;
+
+    state.bossHP = 60 + state.floor * 15;
+
+    if(state.floor > 10){
+        alert("TOWER COMPLETE");
+        state.floor = 1;
+    }
+
+    lootDrop();
+}
+
+function bossDefeated(){
+    state.gold += 10 + state.floor * 5;
+    lootDrop();
+    nextFloor();
+}
+
+//////////////////////////////////////////////////////
+// WORLD BUILDER
+//////////////////////////////////////////////////////
+
+function buildWorld(){
+
+    let world = document.getElementById("world");
+    world.innerHTML = "";
+
+    for(let i=0;i<6;i++){
+
+        let room = document.createElement("a-box");
+
+        room.setAttribute("position", `0 ${i*3} -10`);
+        room.setAttribute("width", "6");
+        room.setAttribute("height", "0.2");
+        room.setAttribute("depth", "6");
+        room.setAttribute("color", i%2 ? "#333" : "#444");
+
+        world.appendChild(room);
+    }
+}
+
+//////////////////////////////////////////////////////
+// INPUT (VR + DESKTOP)
+//////////////////////////////////////////////////////
+
+document.addEventListener("click", handleAction);
+document.addEventListener("triggerdown", handleAction);
+
+function handleAction(){
+
+    if(state.weapon === "sword") swordSwing();
+    if(state.weapon === "bow") bowShot();
+    if(state.weapon === "magic") castMagic();
+}
+
+//////////////////////////////////////////////////////
+// UI
+//////////////////////////////////////////////////////
+
+function updateUI(){
+    document.getElementById("floor").innerText = state.floor;
+    document.getElementById("boss").innerText = Math.floor(state.bossHP);
+    document.getElementById("player").innerText = Math.floor(state.playerHP);
+    document.getElementById("gold").innerText = state.gold;
+}
+
+//////////////////////////////////////////////////////
+// INIT
+//////////////////////////////////////////////////////
+
+buildWorld();
+renderInventory();
+bossAI();
+updateUI();
+
+</script>
+
+</body>
+</html>
